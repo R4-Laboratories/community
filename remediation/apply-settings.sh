@@ -13,19 +13,13 @@
 # else (GitHub REST, rulesets: enforcement is active, evaluate or disabled; evaluate needs GitHub Enterprise).
 set -euo pipefail
 if [ "${1:-}" = --apply ]; then echo "BLOCKED_SETTINGS: GitHub ruleset PUT has no verified atomic revision precondition; use an owner-reviewed manual ruleset change" >&2; exit 78; fi
-apply=0; [ "${1:-}" = --apply ] && { apply=1; shift; }
+apply=0 # read-only compatibility flag; mutation mode is structurally disabled
 preflight=0; [ "${1:-}" = --preflight ] && { preflight=1; shift; }
 enforce=""; [ "${1:-}" = --enforcement ] && { enforce=$2; shift 2; }
 only=" $* "
 call() {
   [ -z "$enforce" ] || return 0
-  if [ "$apply" = 1 ]; then
-    # Keep metadata calls until the single repository ruleset was validated and written.
-    printf '%s\0' "$@" >>"$work/deferred"
-    printf '\0' >>"$work/deferred"
-  else
-    printf 'gh api %s\n' "$*"
-  fi
+  printf 'PROPOSAL ONLY: gh api %s\n' "$*"
 }
 want() { [ "$only" = "  " ] || [[ "$only" == *" $1 "* ]]; }
 # Required status checks are only jobs that normal pull requests are shown to report and pass (GitHub Docs, "About
@@ -52,50 +46,28 @@ pushes() { [ -z "$enforce" ] || { echo false; return; }; [ "$apply" = 1 ] || [ -
 checks() { [ -z "$enforce" ] || { echo "[]"; return; }; local n=0 acc="" got merged open sha; merged=$(api "repos/UOR-Foundation/$1/pulls?state=closed&base=$2&sort=updated&direction=desc&per_page=100" --jq '[.[] | select(.merged_at)] | sort_by(.merged_at) | reverse | .[:5][] | .head.sha') || { echo "[]"; return; }; for sha in $merged; do got=$(passed "$1" "$2" "$sha"); if [ "$n" = 0 ]; then acc=$got; else acc=$(meet "$acc" "$got"); fi; n=$((n + 1)); done; if [ "$n" = 0 ] || [ -z "$acc" ]; then echo "[]"; return; fi; open=$(api "repos/UOR-Foundation/$1/pulls?state=open&base=$2&per_page=100" --jq '.[] | select(.draft | not) | .head.sha') || { echo "[]"; return; }; for sha in $open; do acc=$(meet "$acc" "$(reported "$1" "$sha")"); done; [ -n "$acc" ] || { echo "[]"; return; }; printf "%s\n" "$acc" | jq -R . | jq -sc 'map({context: ., integration_id: 15368})'; }
 # A ruleset with the same name is updated in place, so running the script again changes nothing.
 ruleset() {
-  local body id
+  local body
   body=$(cat) || return 1
   if [ -e "$failed" ]; then
-    echo "BLOCKED_SETTINGS: an API read failed; refusing the ruleset update" >&2
+    echo "BLOCKED_SETTINGS: a live read failed; no plan granted" >&2
     return 1
   fi
-  if [ "$apply" = 1 ] || [ "$preflight" = 1 ]; then
+  if [ "$preflight" = 1 ]; then
     printf '%s\n' "$body" | node remediation/settings-safety.mjs \
       --repo "$1" --name "$2" \
       --expected-revision "$EXPECTED_RULESET_UPDATED_AT" >&2 || return 1
   fi
   if [ -n "$enforce" ]; then
-    [ "$apply" = 1 ] && { echo "BLOCKED_SETTINGS: enforcement changes need separate owner process" >&2; return 1; }
-    echo "UOR-Foundation/$1 $2: would set enforcement $enforce" >&2
-    return 0
-  fi
-  if [ "$apply" = 1 ]; then
-    id=$(gh api "repos/UOR-Foundation/$1/rulesets" --jq ".[] | select(.name == \"$2\") | .id") || return 1
-    [ -n "$id" ] || { echo "BLOCKED_SETTINGS: existing ruleset missing" >&2; return 1; }
-    printf '%s\n' "$body" | gh api -X PUT "repos/UOR-Foundation/$1/rulesets/$id" --input - >/dev/null || return 1
-    printf '%s\n' "$body" | node remediation/settings-safety.mjs --verify-post \
-      --repo "$1" --name "$2" --expected-revision "$EXPECTED_RULESET_UPDATED_AT" >&2 || return 1
-    : >"$work/ruleset-written"
+    echo "PROPOSAL ONLY: UOR-Foundation/$1 $2 enforcement would become $enforce" >&2
   else
-    printf 'gh api -X POST repos/UOR-Foundation/%s/rulesets --input %s\n' "$1" "$body"
+    printf 'PROPOSAL ONLY: gh api -X POST repos/UOR-Foundation/%s/rulesets --input %s\n' "$1" "$body"
   fi
 }
-# Safety check before ANY topics, rulesets, rename or archive mutations.
-# Only one explicitly selected repository is allowed in an owner-initiated apply.
-if [ "$apply" = 1 ]; then
-  if [ "$#" -ne 1 ] || [[ ! "$1" =~ ^([A-Za-z0-9][A-Za-z0-9._-]*|\.github)$ ]]; then
-    echo "BLOCKED_SETTINGS: --apply requires exactly one repository" >&2
-    exit 64
-  fi
-  if [ -n "$enforce" ] || [ -z "$GH_TOKEN" ] || [ -z "$EXPECTED_RULESET_UPDATED_AT" ]; then
-    echo "BLOCKED_SETTINGS: owner token, reviewed ruleset revision and normal apply required" >&2
-    exit 64
-  fi
-  CHECKS_TOKEN="$GH_TOKEN" bash "$0" --preflight "$1" >"$work/preflight.txt" ||
-    { echo "BLOCKED_SETTINGS: preflight failed before any writes" >&2; cat "$work/preflight.txt" >&2; exit 1; }
-fi
+# Explicit read-only preflight: verify a single reviewed existing ruleset revision.
 if [ "$preflight" = 1 ]; then
-  if [ "$#" -ne 1 ] || [ -z "$EXPECTED_RULESET_UPDATED_AT" ]; then
-    echo "BLOCKED_SETTINGS: preflight requires a repository and reviewed revision" >&2
+  if [ "$#" -ne 1 ] || [ -z "$EXPECTED_RULESET_UPDATED_AT" ] ||
+      [[ ! "$1" =~ ^([A-Za-z0-9][A-Za-z0-9._-]*|\.github)$ ]]; then
+    echo "BLOCKED_SETTINGS: preflight requires one repo and a reviewed revision" >&2
     exit 64
   fi
 fi
@@ -379,25 +351,5 @@ if want 'website'; then
   else rules=$(jq -c --argjson c "$contexts" '. + [{type: "required_status_checks", parameters: {strict_required_status_checks_policy: false, required_status_checks: $c}}]' <<<'[{"type":"pull_request","parameters":{"required_approving_review_count":0,"dismiss_stale_reviews_on_push":false,"require_code_owner_review":false,"require_last_push_approval":false,"required_review_thread_resolution":false}},{"type":"non_fast_forward"}]'); fi
   bot=$(pushes 'website' 'main'); [ "$bot" = true ] || bot=false; [ "$bot" = false ] || echo "UOR-Foundation/website: GitHub Actions pushes to the default branch, so it may bypass" >&2
   jq -c --argjson r "$rules" --argjson bot "$bot" '.rules = $r | if $bot then .bypass_actors += [{actor_id: 15368, actor_type: "Integration", bypass_mode: "always"}] else . end' <<<'{"name":"governance-6.2-t3","target":"branch","enforcement":"active","conditions":{"ref_name":{"include":["~DEFAULT_BRANCH"],"exclude":[]}},"rules":[{"type":"pull_request","parameters":{"required_approving_review_count":0,"dismiss_stale_reviews_on_push":false,"require_code_owner_review":false,"require_last_push_approval":false,"required_review_thread_resolution":false}},{"type":"non_fast_forward"}],"bypass_actors":[{"actor_id":1,"actor_type":"OrganizationAdmin","bypass_mode":"always"}]}' | ruleset 'website' 'governance-6.2-t3'
-fi
-# Deferred metadata changes execute only after the required-CI ruleset succeeds.
-if [ "$apply" = 1 ]; then
-  [ -e "$work/ruleset-written" ] || { echo "BLOCKED_SETTINGS: no qualified ruleset write" >&2; exit 1; }
-  if [ -f "$work/deferred" ]; then
-    args=()
-    pending=0
-    while IFS= read -r -d '' arg; do
-      if [ -z "$arg" ]; then
-        [ "$pending" = 1 ] || { echo "BLOCKED_SETTINGS: corrupt queued metadata call" >&2; exit 1; }
-        gh api "${args[@]}" >/dev/null || exit 1
-        args=()
-        pending=0
-      else
-        args+=("$arg")
-        pending=1
-      fi
-    done <"$work/deferred"
-    [ "$pending" = 0 ] || { echo "BLOCKED_SETTINGS: truncated metadata call" >&2; exit 1; }
-  fi
 fi
 [ ! -e "$failed" ] || { echo "a read failed; the settings above are incomplete" >&2; exit 1; }
