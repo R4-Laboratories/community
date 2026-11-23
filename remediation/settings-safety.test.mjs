@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os';
 import { join, delimiter } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { validateSettingsPlan, verifyPostWrite, main } from './settings-safety.mjs';
+import { assessTap } from './settings-test-runner.mjs';
 
 const old = () => ({
   id: 7, name: 'governance-6.2-t3', source_type: 'Repository',
@@ -141,4 +142,26 @@ test('no privileged writes when the prior merged PRs provide zero checks', () =>
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
+});
+
+test('RM-04 receipt rejects skipped, cancelled, failed and omitted cases', () => {
+  const summary = ({ tests = 11, pass = 11, fail = 0, cancelled = 0, skipped = 0, todo = 0 } = {}) =>
+    [`1..${tests}`, `# tests ${tests}`, `# pass ${pass}`, `# fail ${fail}`,
+      `# cancelled ${cancelled}`, `# skipped ${skipped}`, `# todo ${todo}`].join('\n');
+  assert.equal(assessTap(summary()).pass, 11);
+  assert.throws(() => assessTap(summary({ tests: 10, pass: 10 })), /mandatory/);
+  assert.throws(() => assessTap(summary({ pass: 10, skipped: 1 })), /skipped/);
+  assert.throws(() => assessTap(summary({ pass: 10, cancelled: 1 })), /cancelled/);
+  assert.throws(() => assessTap(summary({ pass: 10, fail: 1 })), /failed/);
+  assert.throws(() => assessTap('# tests 11\n# pass 11'), /incomplete/);
+});
+
+test('generated owner workflow refuses unguarded ruleset replacement and archive mutations', () => {
+  const script = readFileSync(fileURLToPath(new URL('./apply-settings.sh', import.meta.url)), 'utf8');
+  assert.match(script, /BLOCKED_SETTINGS: no verified atomic ruleset update/);
+  assert.doesNotMatch(script, /gh api -X PUT "repos\/UOR-Foundation\/\$1\/rulesets\/\$id"/);
+  assert.match(script, /if \[ "\$apply" = 1 \]; then\s+echo "BLOCKED_SETTINGS: no verified atomic ruleset update/);
+  // Archived repository changes are queued through call(), never directly applied.
+  assert.match(script, /call -X PATCH repos\/UOR-Foundation\/5-Levels-of-UOR -F archived=false/);
+  assert.match(script, /if \[ "\$apply" = 1 \]; then\s+\[ -e "\$work\/ruleset-written" \]/);
 });
