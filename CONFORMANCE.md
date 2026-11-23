@@ -333,7 +333,7 @@ model does not sanction.
 | `RM-01` | `build` | The remediation register is valid: every repository is projected at exactly one tier, the one its tier tag records or else the one the uor-repo-tier app proposes from its use case, a repository without a recorded tier names the proposed tier as an open claim for its maintainers to confirm, and each repository's counts of changes, decisions and findings are the records that name it |
 | `RM-02` | `build` | The remediation catalog declares every repository of remediation/register.json at the commit it was observed at, every change that applies at every tier, one issue draft per repository, and the digests of the ecosystem register, the observations and every pinned source and decision app |
 | `RM-03` | `open` | A change only a maintainer or owner can decide, and a norm no change can reach, is carried as an open claim with its evidence, never defaulted; no change is applied to another repository until the Foundation's owners approve it |
-| `RM-04` | `build` | An owner-triggered organization settings change qualifies one repository, the real GitHub Actions check identities and the active ruleset before mutation, refuses missing or weaker controls without writes, and verifies the applied ruleset before metadata changes; pull requests cannot run the privileged apply path |
+| `RM-04` | `build` | The organization settings projector produces read-only owner-reviewable plans, blocks automated apply where safe atomic ruleset replacement is unavailable, and refuses missing or weakened checks in its explicit preflight; neither pull requests nor manual workflow runs mutate live repository settings |
 
 ## reorg
 
