@@ -14,6 +14,12 @@ const equivalentActor = (a) => [
   a.actor_type === 'OrganizationAdmin' && [null, 1].includes(a.actor_id) ? 1 : a.actor_id,
   a.bypass_mode,
 ].join(':');
+const canonical = (value) => Array.isArray(value)
+  ? value.map(canonical)
+  : value && typeof value === 'object'
+    ? Object.fromEntries(Object.keys(value).sort().map(k => [k, canonical(value[k])]))
+    : value;
+const same = (a, b) => JSON.stringify(canonical(a)) === JSON.stringify(canonical(b));
 const trueFlags = [
   'dismiss_stale_reviews_on_push',
   'require_code_owner_review',
@@ -25,8 +31,7 @@ const trueFlags = [
 export function validateSettingsPlan(candidate, existing, name, expectedRevision) {
   if (!/^governance-6\.2-t[1-4]$/.test(name) || candidate?.name !== name ||
       candidate?.target !== 'branch' || candidate?.enforcement !== 'active' ||
-      JSON.stringify(candidate.conditions?.ref_name) !==
-      JSON.stringify({ include: ['~DEFAULT_BRANCH'], exclude: [] })) {
+      !same(candidate.conditions, { ref_name: { include: ['~DEFAULT_BRANCH'], exclude: [] } })) {
     fail('unexpected branch, scope, name, or disabled enforcement');
   }
   const checks = candidate.rules?.filter(r => r.type === 'required_status_checks') ?? [];
@@ -47,7 +52,7 @@ export function validateSettingsPlan(candidate, existing, name, expectedRevision
   if (!existing || existing.id == null) fail('live ruleset is missing; creation requires independent owner-reviewed workflow');
   if (existing.source_type !== 'Repository' || existing.target !== candidate.target ||
       existing.enforcement !== 'active' || existing.name !== candidate.name ||
-      JSON.stringify(existing.conditions?.ref_name) !== JSON.stringify(candidate.conditions?.ref_name)) {
+      !same(existing.conditions, candidate.conditions)) {
     fail('live target, branch conditions, or enforcement differs from candidate');
   }
   if (!expectedRevision || existing.updated_at !== expectedRevision)
@@ -79,10 +84,21 @@ export function validateSettingsPlan(candidate, existing, name, expectedRevision
         if (old[flag] === true && now[flag] !== true)
           fail('would drop existing PR safeguard ' + flag);
       }
-      if (Array.isArray(old.allowed_merge_methods) &&
-          old.allowed_merge_methods.length &&
-          !(now.allowed_merge_methods ?? []).every(x => old.allowed_merge_methods.includes(x))) {
-        fail('would expand allowed merge methods');
+      if (Array.isArray(old.allowed_merge_methods) && old.allowed_merge_methods.length &&
+          (!Array.isArray(now.allowed_merge_methods) ||
+           now.allowed_merge_methods.length === 0 ||
+           now.allowed_merge_methods.some(x => !old.allowed_merge_methods.includes(x)))) {
+        fail('would expand or erase restricted merge methods');
+      }
+      for (const [key, value] of Object.entries(old)) {
+        if (value === true && now[key] !== true)
+          fail('would drop existing PR safeguard ' + key);
+        if (key === 'allowed_merge_methods' || key === 'required_reviewers') continue;
+        if (Array.isArray(value) && value.length && !same(value, now[key]))
+          fail('would change existing PR list ' + key);
+        if (value && typeof value === 'object' && value.enabled === true &&
+            now[key]?.enabled !== true)
+          fail('would disable PR policy ' + key);
       }
       if (old.required_reviewers?.length && JSON.stringify(old.required_reviewers) !==
           JSON.stringify(now.required_reviewers)) {
@@ -102,9 +118,13 @@ export function validateSettingsPlan(candidate, existing, name, expectedRevision
     unchangedBypasses: true, noRuleRemoved: true };
 }
 
-export function verifyCandidateEvidence({ current, checks }) {
-  if (!current || !Array.isArray(checks)) fail('missing live comparison evidence');
-  return current;
+export function verifyPostWrite(candidate, actual) {
+  if (!actual || actual.id == null || !actual.updated_at)
+    fail('readback unavailable after a settings write');
+  const asExisting = { ...candidate, id: actual.id,
+    source_type: 'Repository', updated_at: actual.updated_at };
+  validateSettingsPlan(actual, asExisting, candidate.name, actual.updated_at);
+  return true;
 }
 
 function api(path, token) {
@@ -115,9 +135,11 @@ function api(path, token) {
 }
 
 export function main(argv, readApi = api, stdin = readFileSync(0, 'utf8')) {
-  if (argv.length !== 6 || argv[0] !== '--repo' || argv[2] !== '--name' ||
-      argv[4] !== '--expected-revision') fail('unexpected command arguments');
-  const [_, repo, __, name, ___, revision] = argv;
+  const postWrite = argv[0] === '--verify-post';
+  const args = postWrite ? argv.slice(1) : argv;
+  if (args.length !== 6 || args[0] !== '--repo' || args[2] !== '--name' ||
+      args[4] !== '--expected-revision') fail('unexpected command arguments');
+  const [_, repo, __, name, ___, revision] = args;
   if (!/^([A-Za-z0-9][A-Za-z0-9._-]*|\.github)$/.test(repo) ||
       !/^governance-6\.2-t[1-4]$/.test(name)) fail('invalid repository or ruleset name');
   const token = process.env.CHECKS_TOKEN || process.env.GH_TOKEN;
@@ -128,7 +150,9 @@ export function main(argv, readApi = api, stdin = readFileSync(0, 'utf8')) {
   const matches = list.filter(x => x.name === name);
   if (matches.length !== 1) fail('expected exactly one existing named ruleset');
   const current = readApi('repos/UOR-Foundation/' + repo + '/rulesets/' + matches[0].id, token);
-  const result = validateSettingsPlan(candidate, current, name, revision);
+  const result = postWrite
+    ? verifyPostWrite(candidate, current)
+    : validateSettingsPlan(candidate, current, name, revision);
   process.stdout.write(JSON.stringify(result) + '\n');
 }
 
