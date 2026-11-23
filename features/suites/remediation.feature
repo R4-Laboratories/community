@@ -26,7 +26,7 @@ Feature: remediation
     Then every decision and finding of every repository is one OpenClaim and the release counts it
 
   @RM-04 @build
-  Scenario: An owner-triggered organization settings change qualifies one repository, the real GitHub Actions check identities and the active ruleset before mutation, refuses missing or weaker controls without writes, and verifies the applied ruleset before metadata changes; pull requests cannot run the privileged apply path
+  Scenario: An owner-only settings plan qualifies one repository, real GitHub Actions checks and the existing ruleset; missing or weaker evidence refuses, automated replacement blocks until a proven atomic revision precondition exists, skipped safety tests cannot pass, and no metadata or privileged PR-triggered writes occur
     Given the generated organization settings script and accepted Foundation governance policy
-    When the guarded settings-plan tests exercise trusted manual admission, missing checks, changed rulesets and readback
-    Then unsafe plans make no settings writes and accepted plans retain existing branch and owner safeguards
+    When mandatory safety tests exercise plan qualification, missing checks, policy drift and skipped-test receipts
+    Then every automated ruleset replacement refuses until atomic revision safety is proven and metadata remains unchanged
