@@ -52,6 +52,11 @@ reported contexts.
    impact in the Foundation [change-impact template](https://github.com/UOR-Foundation/.github/blob/main/governance/CHANGE_IMPACT_TEMPLATE.md).
    Do not call the repository conformant until the actual enforcement works.
 
+The read-only `--preflight` mode also refuses a syntactically valid repository
+name with **no generated target operation**. A preflight succeeds only after
+a real matching ruleset candidate has been qualified against the live source;
+an empty/no-op selection is not evidence of acceptance.
+
 ## Tests and limitations
 
 `node --test remediation/settings-safety.test.mjs` runs the adversarial
