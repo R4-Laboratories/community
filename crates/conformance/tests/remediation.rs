@@ -147,3 +147,33 @@ fn remediation_rm_03() {
         "the release counts every open claim"
     );
 }
+
+/// `RM-04`: The owner settings script fails closed and PRs cannot invoke admin writes.
+#[test]
+fn remediation_rm_04() {
+    let generator = read("remediation/project.mjs");
+    let script = read("remediation/apply-settings.sh");
+    let workflow = read(".github/workflows/apply-settings.yml");
+    assert!(generator.contains("BLOCKED_SETTINGS"));
+    assert!(script.contains("--preflight"));
+    assert!(script.contains("--verify-post"));
+    assert!(script.contains("integration_id: 15368"));
+    assert!(workflow.contains("github.event_name == 'workflow_dispatch'"));
+    assert!(workflow.contains("github.ref == 'refs/heads/main'"));
+    assert!(
+        !workflow.contains("types: [opened, synchronize, reopened, labeled]"),
+        "privileged settings must never be triggered by a pull request label"
+    );
+
+    let output = std::process::Command::new("node")
+        .args(["--test", "remediation/settings-safety.test.mjs"])
+        .current_dir(root())
+        .output()
+        .expect("Node.js runs the governed settings acceptance tests");
+    assert!(
+        output.status.success(),
+        "RM-04 settings safety cases failed:\n{}\n{}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr),
+    );
+}
