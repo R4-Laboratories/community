@@ -83,7 +83,7 @@ jobs:
               echo "::error::Admin application is only allowed from a manual dispatch of trusted main"
               exit 1
             fi
-            if ! [[ "$REPOS" =~ ^[a-zA-Z0-9][a-zA-Z0-9._-]*$ ]]; then
+            if ! [[ "$REPOS" =~ ^([a-zA-Z0-9][a-zA-Z0-9._-]*|\.github)$ ]]; then
               echo "::error::Supply exactly one explicit repository name when applying"
               exit 1
             fi
