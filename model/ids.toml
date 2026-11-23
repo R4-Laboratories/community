@@ -208,6 +208,12 @@ suite = "remediation"
 statement = "A change only a maintainer or owner can decide, and a norm no change can reach, is carried as an open claim with its evidence, never defaulted; no change is applied to another repository until the Foundation's owners approve it"
 
 [[id]]
+id = "RM-04"
+level = "build"
+suite = "remediation"
+statement = "An owner-triggered organization settings change qualifies one repository, the real GitHub Actions check identities and the active ruleset before mutation, refuses missing or weaker controls without writes, and verifies the applied ruleset before metadata changes; pull requests cannot run the privileged apply path"
+
+[[id]]
 id = "HL-01"
 level = "build"
 suite = "health"
