@@ -3,8 +3,8 @@
 #
 # Applies the repository settings of each change set that only an Organization Owner
 # may apply (the uor-remediation-write app): topics, the GOVERNANCE.md 6.2 ruleset and
-# lowercase renames. It prints every call and writes nothing unless --apply is given.
-# Every call is idempotent, so it is safe to run again (.github/workflows/apply-settings.yml).
+# lowercase renames. Automated writes remain blocked until an atomic ruleset protocol is proven.
+# Dry runs explain the plan; never treat a printed call as authority to mutate settings.
 # Required status checks are the jobs a pull request reports, from workflows that run on every
 # pull request; a repository that reports none keeps its other rules and is named on stderr.
 #
@@ -49,9 +49,9 @@ meet() { comm -12 <(printf "%s\n" "$1") <(printf "%s\n" "$2"); }
 # ruleset lets the GitHub Actions app (integration 15368) bypass it, so that automation keeps working.
 pushes() { [ -z "$enforce" ] || { echo false; return; }; [ "$apply" = 1 ] || [ -n "${CHECKS_TOKEN:-}" ] || { echo false; return; }; api "repos/UOR-Foundation/$1/commits?sha=$2&author=github-actions%5Bbot%5D&since=$(date -u -d '90 days ago' +%Y-%m-%dT%H:%M:%SZ)&per_page=1" --jq 'length > 0' || echo false; }
 checks() { [ -z "$enforce" ] || { echo "[]"; return; }; local n=0 acc="" got merged open sha; merged=$(api "repos/UOR-Foundation/$1/pulls?state=closed&base=$2&sort=updated&direction=desc&per_page=100" --jq '[.[] | select(.merged_at)] | sort_by(.merged_at) | reverse | .[:5][] | .head.sha') || { echo "[]"; return; }; for sha in $merged; do got=$(passed "$1" "$2" "$sha"); if [ "$n" = 0 ]; then acc=$got; else acc=$(meet "$acc" "$got"); fi; n=$((n + 1)); done; if [ "$n" = 0 ] || [ -z "$acc" ]; then echo "[]"; return; fi; open=$(api "repos/UOR-Foundation/$1/pulls?state=open&base=$2&per_page=100" --jq '.[] | select(.draft | not) | .head.sha') || { echo "[]"; return; }; for sha in $open; do acc=$(meet "$acc" "$(reported "$1" "$sha")"); done; [ -n "$acc" ] || { echo "[]"; return; }; printf "%s\n" "$acc" | jq -R . | jq -sc 'map({context: ., integration_id: 15368})'; }
-# A ruleset with the same name is updated in place, so running the script again changes nothing.
+# A ruleset replacement cannot be automatic without an atomic server-side revision precondition.
 ruleset() {
-  local body id
+  local body
   body=$(cat) || return 1
   if [ -e "$failed" ]; then
     echo "BLOCKED_SETTINGS: an API read failed; refusing the ruleset update" >&2
@@ -68,15 +68,10 @@ ruleset() {
     return 0
   fi
   if [ "$apply" = 1 ]; then
-    id=$(gh api "repos/UOR-Foundation/$1/rulesets" --jq ".[] | select(.name == \"$2\") | .id") || return 1
-    [ -n "$id" ] || { echo "BLOCKED_SETTINGS: existing ruleset missing" >&2; return 1; }
-    printf '%s\n' "$body" | gh api -X PUT "repos/UOR-Foundation/$1/rulesets/$id" --input - >/dev/null || return 1
-    printf '%s\n' "$body" | node remediation/settings-safety.mjs --verify-post \
-      --repo "$1" --name "$2" --expected-revision "$EXPECTED_RULESET_UPDATED_AT" >&2 || return 1
-    : >"$work/ruleset-written"
-  else
-    printf 'gh api -X POST repos/UOR-Foundation/%s/rulesets --input %s\n' "$1" "$body"
+    echo "BLOCKED_SETTINGS: no verified atomic ruleset update; refusing unsafe PUT and deferred metadata" >&2
+    return 1
   fi
+  printf 'would update ruleset UOR-Foundation/%s %s; automated apply unavailable\n' "$1" "$2"
 }
 # Safety check before ANY topics, rulesets, rename or archive mutations.
 # Only one explicitly selected repository is allowed in an owner-initiated apply.
@@ -379,7 +374,7 @@ if want 'website'; then
   bot=$(pushes 'website' 'main'); [ "$bot" = true ] || bot=false; [ "$bot" = false ] || echo "UOR-Foundation/website: GitHub Actions pushes to the default branch, so it may bypass" >&2
   jq -c --argjson r "$rules" --argjson bot "$bot" '.rules = $r | if $bot then .bypass_actors += [{actor_id: 15368, actor_type: "Integration", bypass_mode: "always"}] else . end' <<<'{"name":"governance-6.2-t3","target":"branch","enforcement":"active","conditions":{"ref_name":{"include":["~DEFAULT_BRANCH"],"exclude":[]}},"rules":[{"type":"pull_request","parameters":{"required_approving_review_count":0,"dismiss_stale_reviews_on_push":false,"require_code_owner_review":false,"require_last_push_approval":false,"required_review_thread_resolution":false}},{"type":"non_fast_forward"}],"bypass_actors":[{"actor_id":1,"actor_type":"OrganizationAdmin","bypass_mode":"always"}]}' | ruleset 'website' 'governance-6.2-t3'
 fi
-# Deferred metadata changes execute only after the required-CI ruleset succeeds.
+# No metadata changes may execute until a separately accepted atomic ruleset protocol exists.
 if [ "$apply" = 1 ]; then
   [ -e "$work/ruleset-written" ] || { echo "BLOCKED_SETTINGS: no qualified ruleset write" >&2; exit 1; }
   if [ -f "$work/deferred" ]; then
