@@ -101,7 +101,7 @@ jobs:
           node --check remediation/project.mjs
           node --check remediation/settings-safety.mjs
           bash -n remediation/apply-settings.sh
-          node --test remediation/settings-safety.test.mjs
+          node remediation/settings-test-runner.mjs
       - name: Dry run
         env:
           # PR checks evaluate one representative repository, not 42 live histories.
