@@ -71,6 +71,8 @@ ruleset() {
     id=$(gh api "repos/UOR-Foundation/$1/rulesets" --jq ".[] | select(.name == \"$2\") | .id") || return 1
     [ -n "$id" ] || { echo "BLOCKED_SETTINGS: existing ruleset missing" >&2; return 1; }
     printf '%s\n' "$body" | gh api -X PUT "repos/UOR-Foundation/$1/rulesets/$id" --input - >/dev/null || return 1
+    printf '%s\n' "$body" | node remediation/settings-safety.mjs --verify-post \
+      --repo "$1" --name "$2" --expected-revision "$EXPECTED_RULESET_UPDATED_AT" >&2 || return 1
     : >"$work/ruleset-written"
   else
     printf 'gh api -X POST repos/UOR-Foundation/%s/rulesets --input %s\n' "$1" "$body"
