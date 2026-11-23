@@ -58,6 +58,7 @@ ruleset() {
     printf '%s\n' "$body" | node remediation/settings-safety.mjs \
       --repo "$1" --name "$2" \
       --expected-revision "$EXPECTED_RULESET_UPDATED_AT" >&2 || return 1
+    : >"$work/qualified-preflight"
   fi
   if [ -n "$enforce" ]; then
     echo "PROPOSAL ONLY: UOR-Foundation/$1 $2 enforcement would become $enforce" >&2
@@ -353,5 +354,9 @@ if want 'website'; then
   else rules=$(jq -c --argjson c "$contexts" '. + [{type: "required_status_checks", parameters: {strict_required_status_checks_policy: false, required_status_checks: $c}}]' <<<'[{"type":"pull_request","parameters":{"required_approving_review_count":0,"dismiss_stale_reviews_on_push":false,"require_code_owner_review":false,"require_last_push_approval":false,"required_review_thread_resolution":false}},{"type":"non_fast_forward"}]'); fi
   bot=$(pushes 'website' 'main'); [ "$bot" = true ] || bot=false; [ "$bot" = false ] || echo "UOR-Foundation/website: GitHub Actions pushes to the default branch, so it may bypass" >&2
   jq -c --argjson r "$rules" --argjson bot "$bot" '.rules = $r | if $bot then .bypass_actors += [{actor_id: 15368, actor_type: "Integration", bypass_mode: "always"}] else . end' <<<'{"name":"governance-6.2-t3","target":"branch","enforcement":"active","conditions":{"ref_name":{"include":["~DEFAULT_BRANCH"],"exclude":[]}},"rules":[{"type":"pull_request","parameters":{"required_approving_review_count":0,"dismiss_stale_reviews_on_push":false,"require_code_owner_review":false,"require_last_push_approval":false,"required_review_thread_resolution":false}},{"type":"non_fast_forward"}],"bypass_actors":[{"actor_id":1,"actor_type":"OrganizationAdmin","bypass_mode":"always"}]}' | ruleset 'website' 'governance-6.2-t3'
+fi
+if [ "$preflight" = 1 ] && [ ! -e "$work/qualified-preflight" ]; then
+  echo "BLOCKED_SETTINGS: no generated target with successfully qualified ruleset" >&2
+  exit 1
 fi
 [ ! -e "$failed" ] || { echo "a read failed; the settings above are incomplete" >&2; exit 1; }
