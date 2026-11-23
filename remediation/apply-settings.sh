@@ -12,6 +12,7 @@
 # With --enforcement, it only sets the enforcement of each existing governance-6.2 ruleset and changes nothing
 # else (GitHub REST, rulesets: enforcement is active, evaluate or disabled; evaluate needs GitHub Enterprise).
 set -euo pipefail
+if [ "${1:-}" = --apply ]; then echo "BLOCKED_SETTINGS: GitHub ruleset PUT has no verified atomic revision precondition; use an owner-reviewed manual ruleset change" >&2; exit 78; fi
 apply=0; [ "${1:-}" = --apply ] && { apply=1; shift; }
 preflight=0; [ "${1:-}" = --preflight ] && { preflight=1; shift; }
 enforce=""; [ "${1:-}" = --enforcement ] && { enforce=$2; shift 2; }
