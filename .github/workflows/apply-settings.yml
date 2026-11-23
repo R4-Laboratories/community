@@ -97,7 +97,11 @@ jobs:
           fi
           echo "apply=$apply" >> "$GITHUB_OUTPUT"
       - name: Test settings guard without performing any API writes
-        run: node --test remediation/settings-safety.test.mjs
+        run: |
+          node --check remediation/project.mjs
+          node --check remediation/settings-safety.mjs
+          bash -n remediation/apply-settings.sh
+          node --test remediation/settings-safety.test.mjs
       - name: Dry run
         env:
           REPOS: ${{ inputs.repositories }}
