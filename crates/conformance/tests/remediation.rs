@@ -156,7 +156,8 @@ fn remediation_rm_04() {
     let workflow = read(".github/workflows/apply-settings.yml");
     assert!(generator.contains("BLOCKED_SETTINGS"));
     assert!(script.contains("--preflight"));
-    assert!(script.contains("--verify-post"));
+    assert!(script.contains("BLOCKED_SETTINGS: no verified atomic ruleset update"));
+    assert!(!script.contains("gh api -X PUT \\"repos/UOR-Foundation/$1/rulesets/$id\\""));
     assert!(script.contains("integration_id: 15368"));
     assert!(workflow.contains("github.event_name == 'workflow_dispatch'"));
     assert!(workflow.contains("github.ref == 'refs/heads/main'"));
@@ -166,7 +167,7 @@ fn remediation_rm_04() {
     );
 
     let output = std::process::Command::new("node")
-        .args(["--test", "remediation/settings-safety.test.mjs"])
+        .args(["remediation/settings-test-runner.mjs"])
         .current_dir(root())
         .output()
         .expect("Node.js runs the governed settings acceptance tests");
