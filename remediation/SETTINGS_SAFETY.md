@@ -1,72 +1,76 @@
-# Owner-only governance settings safety
+# Read-only Foundation settings safety
 
-**Status:** Implemented as a guarded execution path. This reference does not
-certify that any UOR Foundation repository has new enforced rules.
+**Status:** Projected GitHub repository settings are **proposals only**.
+The generated script and its GitHub Actions workflow cannot apply repository
+settings, and no live organization control was changed by this PR.
 
-## Purpose
+## Why the execution path was disabled
 
-The original organization settings generator could produce a governance
-ruleset without required CI contexts when historical or current pull requests
-were missing checks. Under `--apply`, it could also write topics before
-discovering that a required ruleset was incomplete. That behavior conflicts
-with the Foundation's v2.2 required-check standard.
+The earlier generator could propose an active ruleset without required CI
+when check discovery returned an empty set. Worse, its previous
+`--apply` path could execute against a pull request label using a powerful
+organization token, and ruleset PUT replacement had no verified **atomic**
+revision precondition. Checking `updated_at` and writing later is
+insufficient: another administrator could add a security requirement between
+those operations and the script could remove that new protection.
 
-The generator and the generated `remediation/apply-settings.sh` now have
-separate **preflight**, **rule compatibility**, and **commit** boundaries.
-They are not a substitute for a Qortara-authorized owner decision.
+The system therefore uses **read-only proposal and qualification** until an
+owner-approved, race-safe enforcement mechanism exists. It does not imply that
+Qortara approved any repository governance or that GitHub now requires the
+reported contexts.
 
 ## Before and after
 
-| Control | Before | Implemented behavior |
+| Control | Previously observed behavior | Implemented boundary |
 | --- | --- | --- |
-| Trigger authority | Applying could be selected from a labeled PR workflow | Only explicit administrator-owned `workflow_dispatch` on trusted `main`; PRs are read-only |
-| Target selection | Empty or many repositories, allowing partial application | Exactly one explicitly named repository per apply |
-| Required CI discovery | An empty intersection silently removed the required status gate | A missing or unqualified CI context stops the preflight before writes |
-| Check provenance | Context names not bound to a specific GitHub App | Successful check names must come from GitHub Actions app 15368 |
-| Existing ruleset | Generated PUT could replace additional rules, review safeguards or bypass configuration | Existing active rulesets are read and compared; missing or weaker controls refuse |
-| Partial changes | Topic and rename calls executed before ruleset qualification | Topic, rename and archive calls are deferred until a qualified ruleset write succeeds |
-| Stale plan | No reviewed revision requirement | Exact current ruleset `updated_at` required |
-| Verification | Warnings were not authoritative refusals | Blocking conditions return nonzero with typed diagnostics |
+| Privileged trigger | A PR label could enable owner-token mutation | PR and manual runs are read-only; no admin secret in workflow |
+| Required-check discovery | Empty check results could remove the required-CI rule | Discovery is a proposal, not authority to overwrite live rules |
+| Check identity | Context names could be unbound to an integration | Proposed successful checks are pinned to GitHub Actions app 15368 |
+| Scope | One run could mutate multiple repositories | No mutation; a manual audit may inspect multiple repositories |
+| Existing review and bypass rules | PUT might lose accepted safeguards | Read-only comparison refuses weakened or missing controls |
+| Revision race | GET followed by unconditional PUT could overwrite concurrent changes | No PUT is available through the generated script |
+| Archived repositories | An attempted write required unarchiving and restoration | Archived repositories remain untouched |
+| Evidence and ROI | Warnings/green checks could be confused with completion | Explicit proposed versus applied status and measurable before/after record |
 
-## Safe operator procedure
+## Owner's safe workflow
 
-1. From the [Community settings workflow](https://github.com/UOR-Foundation/community/actions/workflows/apply-settings.yml),
-   run a **manual dry run** against one named repository. Inspect the
-   selected classification and required check contexts.
-2. Read the actual repository ruleset and capture its `updated_at` revision.
-   Resolve any outstanding owner decisions before approving mutation. Do not
-   treat a dry-run preview as an authenticated Qortara authorization.
-3. Only an organization owner with a narrowly scoped `ORG_ADMIN_TOKEN`
-   may dispatch from `main` with `apply=true`, one repository name and the
-   **exact** reviewed revision. The script refuses unknown, stale, empty or
-   weaker plans before writing.
-4. Independently read back the final active ruleset, required context names,
-   approved review policy and bypass actors. Validate normal, docs-only,
-   source, security-sensitive, missing-check and deliberately failing-check
-   pull requests. The operator records evidence in the relevant governance
-   issue. A successful settings API response is not a passing acceptance test.
-
-The updated script intentionally refuses attempts to modify an existing
-ruleset with different protections or create a new ruleset without an
-approved migration path. This is a conservative safety boundary, not a
-licence to remove checks until a plan happens to pass.
+1. Run the existing [Community settings workflow](https://github.com/UOR-Foundation/community/actions/workflows/apply-settings.yml)
+   as a read-only review. PRs inspect one representative repository to limit
+   unnecessary API load. Manually dispatched audits can select repositories.
+2. Read the live ruleset, exact check-run identities, branch-protection
+   summary, and the repository's **accepted** authority and exceptions.
+   Treat missing check runs, unknown owners, conflicting branch rules and
+   unexplained skips as blockers.
+3. Decide an individual correction through the appropriate accountable-owner
+   process. Make an explicitly authorized change in GitHub settings, not by
+   running `remediation/apply-settings.sh --apply`. That command refuses with
+   `BLOCKED_SETTINGS`. Never paste a generated PUT proposal into a shell
+   as if it were already authorized.
+4. Independently read back the **effective** resulting rules and test a
+   passing PR plus failing/missing/cancelled/stale or wrong-app checks. Record
+   the exact before/after ruleset identifiers, timestamps, findings and
+   impact in the Foundation [change-impact template](https://github.com/UOR-Foundation/.github/blob/main/governance/CHANGE_IMPACT_TEMPLATE.md).
+   Do not call the repository conformant until the actual enforcement works.
 
 ## Tests and limitations
 
-`node --test remediation/settings-safety.test.mjs` runs locally without
-live API writes. The existing `apply-settings` workflow executes it on
-remediation pull requests before its dry run. The generated shell and
-generator are also syntax-checked there.
+`node --test remediation/settings-safety.test.mjs` runs the adversarial
+read-only guard tests. `RM-04` binds the model register, acceptance scenario,
+generated `CONFORMANCE.md`, and Rust conformance test to the safety
+boundary. The Rust acceptance explicitly refuses skipped or omitted tests,
+not merely nonzero exit codes.
 
-This change has **not** modified live branch protection. It does not
-demonstrate that all Foundation-required status contexts now execute,
-that Qortara accepted a decision, or that CI budgets improved.
+The settings workflow also syntax-checks the generator and shell script.
+All changes to the generated script must originate in `remediation/project.mjs`
+and pass the existing reproducibility check. There is no new persistent CI
+runner; the PR-specific dry-run is deliberately narrower than a manual
+organization-wide audit.
 
-For measurable value, record the previous and post-change status coverage,
-blocked or falsely qualified merges, runner minutes, qualification latency
-and owner intervention time in the Foundation
-[change-impact template](https://github.com/UOR-Foundation/.github/blob/main/governance/CHANGE_IMPACT_TEMPLATE.md).
-Until comparable evidence exists, ROI is **NOT_MEASURED**.
+One observed comparison found a prior full-organization settings job taking
+187 seconds and a later representative-repository dry-run taking 17 seconds.
+This is **one non-comparable pair**, not a statistically controlled saving
+or a claim about billable Actions minutes. Financial ROI is **NOT_MEASURED**.
 
-See [community issue #45](https://github.com/UOR-Foundation/community/issues/45)
-and [Foundation-wide CI enforcement issue #28](https://github.com/UOR-Foundation/.github/issues/28).
+Tracking: [Community issue #45](https://github.com/UOR-Foundation/community/issues/45),
+[Foundation enforcement issue #28](https://github.com/UOR-Foundation/.github/issues/28)
+and [Foundation umbrella #19](https://github.com/UOR-Foundation/.github/issues/19).
