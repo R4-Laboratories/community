@@ -1,12 +1,9 @@
-# Applies the repository settings that only an Organization Owner may apply:
-# topics, the GOVERNANCE.md 6.2 rulesets and the lowercase renames of
-# remediation/apply-settings.sh. Unrelated LICENSE PRs are not opened by
-# privileged settings changes.
+# Read-only, owner-reviewable UOR Foundation settings plan and safety gate.
+# This workflow does not apply topics, rulesets, renames or archive changes.
+# Unsafe administrative mutation remains unavailable until a proven atomic
+# ruleset-update protocol or separately approved additive path exists.
 #
-# reuse-exempt: it writes live organization settings; the state it changes is
-# on GitHub, not in any file a cache key could name, so no earlier run stands for it.
-#
-# A dry run prints every call in the job summary and needs no token. It runs on
+# A dry run prints proposed calls in the job summary and needs no owner token. It runs on
 # each pull request that changes remediation/ and on a manual run.
 # No organization-owner token is ever available to this read-only workflow.
 # The dry run reads the public check runs that become required status checks
@@ -30,11 +27,11 @@ on:
         type: boolean
         default: false
       repositories:
-        description: Exactly one repository name when applying (empty for dry runs)
+        description: Optional repository name for read-only plan (empty for full audit)
         type: string
         default: ''
       expected_revision:
-        description: Exact live ruleset updated_at from an owner-reviewed dry run
+        description: Reviewed revision for standalone preflight; manual dry-run does not mutate
         type: string
         default: ''
 
