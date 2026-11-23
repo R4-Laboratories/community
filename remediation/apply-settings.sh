@@ -13,6 +13,7 @@
 # else (GitHub REST, rulesets: enforcement is active, evaluate or disabled; evaluate needs GitHub Enterprise).
 set -euo pipefail
 apply=0; [ "${1:-}" = --apply ] && { apply=1; shift; }
+preflight=0; [ "${1:-}" = --preflight ] && { preflight=1; shift; }
 enforce=""; [ "${1:-}" = --enforcement ] && { enforce=$2; shift 2; }
 only=" $* "
 call() { [ -z "$enforce" ] || return 0; if [ "$apply" = 1 ]; then gh api "$@" >/dev/null; else printf "gh api %s\n" "$*"; fi; }
@@ -32,15 +33,59 @@ work=$(mktemp -d); failed="$work/failed"; trap 'rm -rf "$work"' EXIT
 api() { local out; if out=$(GH_TOKEN="${CHECKS_TOKEN:-${GH_TOKEN:-}}" gh api "$@" 2>"$work/err"); then printf '%s\n' "$out"; return 0; fi; if grep -q 'HTTP 404' "$work/err"; then return 2; fi; echo "read failed: gh api $1: $(head -c 300 "$work/err")" >&2; : >"$failed"; return 1; }
 unfiltered() { local key c; key="$work/u-$(printf '%s' "$1/$2@$3" | sha256sum | cut -c1-32)"; if [ ! -e "$key" ]; then if c=$(api "repos/UOR-Foundation/$1/contents/$2?ref=$3" --jq .content); then printf '%s' "$c" | base64 -d | awk '/^on:/{o=1;next} o&&/^[^ #]/{o=0} o&&/^  pull_request:/{p=1;next} p&&/^  [^ ]/{p=0} p&&/^    paths(-ignore)?:/{f=1} p&&/^    types:/&&!/synchronize/{f=1} END{exit f}' && echo 0 >"$key" || echo 1 >"$key"; else echo 1 >"$key"; fi; fi; [ "$(cat "$key")" = 0 ]; }
 passed() { local runs; runs=$(api "repos/UOR-Foundation/$1/actions/runs?head_sha=$3&event=pull_request&per_page=100" --jq '.workflow_runs[] | "\(.id) \(.path)"') || return 0; printf '%s\n' "$runs" | sort -u -k2,2 | while read -r id path; do [ -n "$id" ] || continue; if unfiltered "$1" "$path" "$2"; then api "repos/UOR-Foundation/$1/actions/runs/$id/jobs" --paginate --jq '.jobs[] | select(.conclusion == "success") | .name' || true; fi; done | grep -v ' (.*)$' | sort -u || true; }
-reported() { api "repos/UOR-Foundation/$1/commits/$2/check-runs?per_page=100" --paginate --jq '.check_runs[].name' | sort -u || true; }
+reported() { api "repos/UOR-Foundation/$1/commits/$2/check-runs?per_page=100" --paginate --jq '.check_runs[] | select(.app.id == 15368 and .status == "completed" and .conclusion == "success") | .name' | sort -u || true; }
 meet() { comm -12 <(printf "%s\n" "$1") <(printf "%s\n" "$2"); }
 # A workflow that pushes to the default branch (a pin bump, a docs sync) pushes as GitHub Actions, which a
 # pull_request rule would refuse. Where GitHub Actions committed to the default branch in the last 90 days, the
 # ruleset lets the GitHub Actions app (integration 15368) bypass it, so that automation keeps working.
 pushes() { [ -z "$enforce" ] || { echo false; return; }; [ "$apply" = 1 ] || [ -n "${CHECKS_TOKEN:-}" ] || { echo false; return; }; api "repos/UOR-Foundation/$1/commits?sha=$2&author=github-actions%5Bbot%5D&since=$(date -u -d '90 days ago' +%Y-%m-%dT%H:%M:%SZ)&per_page=1" --jq 'length > 0' || echo false; }
-checks() { [ -z "$enforce" ] || { echo "[]"; return; }; local n=0 acc="" got merged open sha; merged=$(api "repos/UOR-Foundation/$1/pulls?state=closed&base=$2&sort=updated&direction=desc&per_page=100" --jq '[.[] | select(.merged_at)] | sort_by(.merged_at) | reverse | .[:5][] | .head.sha') || { echo "[]"; return; }; for sha in $merged; do got=$(passed "$1" "$2" "$sha"); if [ "$n" = 0 ]; then acc=$got; else acc=$(meet "$acc" "$got"); fi; n=$((n + 1)); done; if [ "$n" = 0 ] || [ -z "$acc" ]; then echo "[]"; return; fi; open=$(api "repos/UOR-Foundation/$1/pulls?state=open&base=$2&per_page=100" --jq '.[] | select(.draft | not) | .head.sha') || { echo "[]"; return; }; for sha in $open; do acc=$(meet "$acc" "$(reported "$1" "$sha")"); done; [ -n "$acc" ] || { echo "[]"; return; }; printf "%s\n" "$acc" | jq -R . | jq -sc 'map({context: .})'; }
+checks() { [ -z "$enforce" ] || { echo "[]"; return; }; local n=0 acc="" got merged open sha; merged=$(api "repos/UOR-Foundation/$1/pulls?state=closed&base=$2&sort=updated&direction=desc&per_page=100" --jq '[.[] | select(.merged_at)] | sort_by(.merged_at) | reverse | .[:5][] | .head.sha') || { echo "[]"; return; }; for sha in $merged; do got=$(passed "$1" "$2" "$sha"); if [ "$n" = 0 ]; then acc=$got; else acc=$(meet "$acc" "$got"); fi; n=$((n + 1)); done; if [ "$n" = 0 ] || [ -z "$acc" ]; then echo "[]"; return; fi; open=$(api "repos/UOR-Foundation/$1/pulls?state=open&base=$2&per_page=100" --jq '.[] | select(.draft | not) | .head.sha') || { echo "[]"; return; }; for sha in $open; do acc=$(meet "$acc" "$(reported "$1" "$sha")"); done; [ -n "$acc" ] || { echo "[]"; return; }; printf "%s\n" "$acc" | jq -R . | jq -sc 'map({context: ., integration_id: 15368})'; }
 # A ruleset with the same name is updated in place, so running the script again changes nothing.
-ruleset() { [ ! -e "$failed" ] || { echo "a read failed, so no ruleset is written" >&2; cat >/dev/null; exit 1; }; if [ -n "$enforce" ]; then cat >/dev/null; [ "$apply" = 1 ] || { echo "UOR-Foundation/$1 $2: would set enforcement $enforce" >&2; return 0; }; id=$(gh api "repos/UOR-Foundation/$1/rulesets" --jq ".[] | select(.name == \"$2\") | .id"); [ -n "$id" ] || return 0; if gh api -X PUT "repos/UOR-Foundation/$1/rulesets/$id" -f enforcement="$enforce" >/dev/null; then echo "UOR-Foundation/$1 $2: enforcement $enforce" >&2; else echo "UOR-Foundation/$1 $2: enforcement unchanged (an archived repository is read-only)" >&2; fi; return 0; fi; if [ "$apply" = 1 ]; then id=$(gh api "repos/UOR-Foundation/$1/rulesets" --jq ".[] | select(.name == \"$2\") | .id"); if [ -n "$id" ]; then gh api -X PUT "repos/UOR-Foundation/$1/rulesets/$id" --input - >/dev/null; else gh api -X POST "repos/UOR-Foundation/$1/rulesets" --input - >/dev/null; fi; else printf "gh api -X POST repos/UOR-Foundation/%s/rulesets --input %s\n" "$1" "$(cat)"; fi; }
+ruleset() {
+  local body id
+  body=$(cat) || return 1
+  if [ -e "$failed" ]; then
+    echo "BLOCKED_SETTINGS: an API read failed; refusing the ruleset update" >&2
+    return 1
+  fi
+  if [ "$apply" = 1 ] || [ "$preflight" = 1 ]; then
+    printf '%s\n' "$body" | node remediation/settings-safety.mjs \
+      --repo "$1" --name "$2" \
+      --expected-revision "$EXPECTED_RULESET_UPDATED_AT" >&2 || return 1
+  fi
+  if [ -n "$enforce" ]; then
+    [ "$apply" = 1 ] && { echo "BLOCKED_SETTINGS: enforcement changes need separate owner process" >&2; return 1; }
+    echo "UOR-Foundation/$1 $2: would set enforcement $enforce" >&2
+    return 0
+  fi
+  if [ "$apply" = 1 ]; then
+    id=$(gh api "repos/UOR-Foundation/$1/rulesets" --jq ".[] | select(.name == \"$2\") | .id") || return 1
+    [ -n "$id" ] || { echo "BLOCKED_SETTINGS: existing ruleset missing" >&2; return 1; }
+    printf '%s\n' "$body" | gh api -X PUT "repos/UOR-Foundation/$1/rulesets/$id" --input - >/dev/null
+  else
+    printf 'gh api -X POST repos/UOR-Foundation/%s/rulesets --input %s\n' "$1" "$body"
+  fi
+}
+# Safety check before ANY topics, rulesets, rename or archive mutations.
+# Only one explicitly selected repository is allowed in an owner-initiated apply.
+if [ "$apply" = 1 ]; then
+  if [ "$#" -ne 1 ] || [[ ! "$1" =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ ]]; then
+    echo "BLOCKED_SETTINGS: --apply requires exactly one repository" >&2
+    exit 64
+  fi
+  if [ -n "$enforce" ] || [ -z "$GH_TOKEN" ] || [ -z "$EXPECTED_RULESET_UPDATED_AT" ]; then
+    echo "BLOCKED_SETTINGS: owner token, reviewed ruleset revision and normal apply required" >&2
+    exit 64
+  fi
+  CHECKS_TOKEN="$GH_TOKEN" bash "$0" --preflight "$1" >"$work/preflight.txt" ||
+    { echo "BLOCKED_SETTINGS: preflight failed before any writes" >&2; cat "$work/preflight.txt" >&2; exit 1; }
+fi
+if [ "$preflight" = 1 ]; then
+  if [ "$#" -ne 1 ] || [ -z "$EXPECTED_RULESET_UPDATED_AT" ]; then
+    echo "BLOCKED_SETTINGS: preflight requires a repository and reviewed revision" >&2
+    exit 64
+  fi
+fi
 if want '.github'; then
   echo "== UOR-Foundation/.github (t3)" >&2
   call -X PUT repos/UOR-Foundation/.github/topics -f 'names[]=active' -f 'names[]=documentation' -f 'names[]=governance' -f 'names[]=tier-3-presentation' -f 'names[]=uor' -f 'names[]=uor-foundation'
