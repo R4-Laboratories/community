@@ -24,7 +24,7 @@ on:
   workflow_dispatch:
     inputs:
       repositories:
-        description: Exactly one repository name when applying (empty for dry runs)
+        description: Optional repository to inspect (empty for organization-wide read-only audit)
         type: string
         default: ''
 
