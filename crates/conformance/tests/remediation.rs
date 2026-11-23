@@ -161,7 +161,9 @@ fn remediation_rm_04() {
     assert!(script.contains("integration_id: 15368"));
     assert!(
         script.find("BLOCKED_SETTINGS: GitHub ruleset PUT").unwrap()
-            < script.find("apply=0 # read-only compatibility flag").unwrap(),
+            < script
+                .find("apply=0 # read-only compatibility flag")
+                .unwrap(),
         "the fail-closed barrier must precede all write-mode dispatch"
     );
     assert!(!workflow.contains("ORG_ADMIN_TOKEN"));
