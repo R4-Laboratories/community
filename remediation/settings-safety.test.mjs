@@ -5,7 +5,7 @@ import { mkdtempSync, writeFileSync, chmodSync, readFileSync, rmSync } from 'nod
 import { tmpdir } from 'node:os';
 import { join, delimiter } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { validateSettingsPlan, main } from './settings-safety.mjs';
+import { validateSettingsPlan, verifyPostWrite, main } from './settings-safety.mjs';
 
 const old = () => ({
   id: 7, name: 'governance-6.2-t3', source_type: 'Repository',
@@ -76,6 +76,30 @@ test('rejects stale revisions, missing existing ruleset and disabled enforcement
   const a = candidate(); a.enforcement = 'disabled';
   assert.throws(() => check(a), /enforcement/);
 });
+
+test('rejects dropped merge restrictions and unknown future PR safeguards', () => {
+  const a = old();
+  a.rules[0].parameters.allowed_merge_methods = ['squash'];
+  assert.throws(() => check(candidate(), a), /merge methods/);
+  const b = old();
+  b.rules[0].parameters.require_future_security_control = true;
+  assert.throws(() => check(candidate(), b), /PR safeguard/);
+});
+test('post-write readback confirms tightened conditions and required Actions check', () => {
+  const actual = candidate();
+  actual.updated_at = 'revision-v2';
+  actual.bypass_actors[0].actor_id = null;
+  assert.equal(verifyPostWrite(candidate(), actual), true);
+  const a = candidate();
+  a.updated_at = 'revision-v2';
+  a.rules.pop();
+  assert.throws(() => verifyPostWrite(candidate(), a), /required CI contexts/);
+  const b = candidate();
+  b.updated_at = 'revision-v2';
+  b.bypass_actors.push({ actor_type: 'Integration', actor_id: 15368, bypass_mode: 'always' });
+  assert.throws(() => verifyPostWrite(candidate(), b), /bypass/);
+});
+
 test('requires live unambiguous ruleset evidence', () => {
   const a = candidate();
   assert.throws(() => main(
