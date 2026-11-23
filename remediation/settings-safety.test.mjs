@@ -142,3 +142,15 @@ test('no privileged writes when the prior merged PRs provide zero checks', () =>
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('read-only preflight rejects unknown generated target rather than succeeding vacuously', () => {
+  const script = fileURLToPath(new URL('./apply-settings.sh', import.meta.url));
+  const result = spawnSync('bash', [script, '--preflight', 'nonexistent-preflight-target-rm04'], {
+    cwd: fileURLToPath(new URL('../', import.meta.url)),
+    encoding: 'utf8',
+    env: { ...process.env, EXPECTED_RULESET_UPDATED_AT: 'revision-v1' },
+    timeout: 12000,
+  });
+  assert.notEqual(result.status, 0, result.stdout + result.stderr);
+  assert.match(result.stderr, /BLOCKED_SETTINGS: no generated target with successfully qualified ruleset/);
+});
