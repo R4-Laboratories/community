@@ -118,7 +118,7 @@ export function main(argv, readApi = api, stdin = readFileSync(0, 'utf8')) {
   if (argv.length !== 6 || argv[0] !== '--repo' || argv[2] !== '--name' ||
       argv[4] !== '--expected-revision') fail('unexpected command arguments');
   const [_, repo, __, name, ___, revision] = argv;
-  if (!/^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(repo) ||
+  if (!/^([A-Za-z0-9][A-Za-z0-9._-]*|\.github)$/.test(repo) ||
       !/^governance-6\.2-t[1-4]$/.test(name)) fail('invalid repository or ruleset name');
   const token = process.env.CHECKS_TOKEN || process.env.GH_TOKEN;
   if (!token) fail('GitHub API read credential unavailable');
