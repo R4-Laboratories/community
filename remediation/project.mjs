@@ -503,68 +503,40 @@ const settings = [
   '# else (GitHub REST, rulesets: enforcement is active, evaluate or disabled; evaluate needs GitHub Enterprise).',
   'set -euo pipefail',
   'if [ "${1:-}" = --apply ]; then echo "BLOCKED_SETTINGS: GitHub ruleset PUT has no verified atomic revision precondition; use an owner-reviewed manual ruleset change" >&2; exit 78; fi',
-  'apply=0; [ "${1:-}" = --apply ] && { apply=1; shift; }',
+  'apply=0 # read-only compatibility flag; mutation mode is structurally disabled',
   'preflight=0; [ "${1:-}" = --preflight ] && { preflight=1; shift; }',
   'enforce=""; [ "${1:-}" = --enforcement ] && { enforce=$2; shift 2; }',
   'only=" $* "',
   "call() {",
   "  [ -z \"$enforce\" ] || return 0",
-  "  if [ \"$apply\" = 1 ]; then",
-  "    # Keep metadata calls until the single repository ruleset was validated and written.",
-  "    printf '%s\\0' \"$@\" >>\"$work/deferred\"",
-  "    printf '\\0' >>\"$work/deferred\"",
-  "  else",
-  "    printf 'gh api %s\\n' \"$*\"",
-  "  fi",
+  "  printf 'PROPOSAL ONLY: gh api %s\\n' \"$*\"",
   "}",
   'want() { [ "$only" = "  " ] || [[ "$only" == *" $1 "* ]]; }',
   ..."# Required status checks are only jobs that normal pull requests are shown to report and pass (GitHub Docs, \"About\n# protected branches: Require status checks before merging\": a required check must run on every pull request, or the\n# others wait forever). They are the jobs that succeeded on each of the five pull requests merged most recently into\n# the default branch, from workflows that exist on the default branch with no paths or paths-ignore filter and no\n# types list without synchronize on pull_request, and that every open ready pull request also reports. A matrix job\n# (a name ending in a parenthesised value) is never required, since a planned matrix runs different entries for\n# different changes. A job only an unmerged pull request adds, or only a push runs, is never required, and a\n# repository with no merged pull request requires no checks.\n# Every read goes through api(). A read that fails (a rate limit, an outage) is never taken as an answer: it marks\n# the run failed, nothing more is written, and the script exits non-zero. Only a 404 is an answer (no such file).\n# Runs and workflow files are public, so they are read with CHECKS_TOKEN when it is set.\nwork=$(mktemp -d); failed=\"$work/failed\"; trap 'rm -rf \"$work\"' EXIT\napi() { local out; if out=$(GH_TOKEN=\"${CHECKS_TOKEN:-${GH_TOKEN:-}}\" gh api \"$@\" 2>\"$work/err\"); then printf '%s\\n' \"$out\"; return 0; fi; if grep -q 'HTTP 404' \"$work/err\"; then return 2; fi; echo \"read failed: gh api $1: $(head -c 300 \"$work/err\")\" >&2; : >\"$failed\"; return 1; }\nunfiltered() { local key c; key=\"$work/u-$(printf '%s' \"$1/$2@$3\" | sha256sum | cut -c1-32)\"; if [ ! -e \"$key\" ]; then if c=$(api \"repos/UOR-Foundation/$1/contents/$2?ref=$3\" --jq .content); then printf '%s' \"$c\" | base64 -d | awk '/^on:/{o=1;next} o&&/^[^ #]/{o=0} o&&/^  pull_request:/{p=1;next} p&&/^  [^ ]/{p=0} p&&/^    paths(-ignore)?:/{f=1} p&&/^    types:/&&!/synchronize/{f=1} END{exit f}' && echo 0 >\"$key\" || echo 1 >\"$key\"; else echo 1 >\"$key\"; fi; fi; [ \"$(cat \"$key\")\" = 0 ]; }\npassed() { local runs; runs=$(api \"repos/UOR-Foundation/$1/actions/runs?head_sha=$3&event=pull_request&per_page=100\" --jq '.workflow_runs[] | \"\\(.id) \\(.path)\"') || return 0; printf '%s\\n' \"$runs\" | sort -u -k2,2 | while read -r id path; do [ -n \"$id\" ] || continue; if unfiltered \"$1\" \"$path\" \"$2\"; then api \"repos/UOR-Foundation/$1/actions/runs/$id/jobs\" --paginate --jq '.jobs[] | select(.conclusion == \"success\") | .name' || true; fi; done | grep -v ' (.*)$' | sort -u || true; }\nreported() { api \"repos/UOR-Foundation/$1/commits/$2/check-runs?per_page=100\" --paginate --jq '.check_runs[] | select(.app.id == 15368 and .status == \"completed\" and .conclusion == \"success\") | .name' | sort -u || true; }\nmeet() { comm -12 <(printf \"%s\\n\" \"$1\") <(printf \"%s\\n\" \"$2\"); }\n# A workflow that pushes to the default branch (a pin bump, a docs sync) pushes as GitHub Actions, which a\n# pull_request rule would refuse. Where GitHub Actions committed to the default branch in the last 90 days, the\n# ruleset lets the GitHub Actions app (integration 15368) bypass it, so that automation keeps working.\npushes() { [ -z \"$enforce\" ] || { echo false; return; }; [ \"$apply\" = 1 ] || [ -n \"${CHECKS_TOKEN:-}\" ] || { echo false; return; }; api \"repos/UOR-Foundation/$1/commits?sha=$2&author=github-actions%5Bbot%5D&since=$(date -u -d '90 days ago' +%Y-%m-%dT%H:%M:%SZ)&per_page=1\" --jq 'length > 0' || echo false; }\nchecks() { [ -z \"$enforce\" ] || { echo \"[]\"; return; }; local n=0 acc=\"\" got merged open sha; merged=$(api \"repos/UOR-Foundation/$1/pulls?state=closed&base=$2&sort=updated&direction=desc&per_page=100\" --jq '[.[] | select(.merged_at)] | sort_by(.merged_at) | reverse | .[:5][] | .head.sha') || { echo \"[]\"; return; }; for sha in $merged; do got=$(passed \"$1\" \"$2\" \"$sha\"); if [ \"$n\" = 0 ]; then acc=$got; else acc=$(meet \"$acc\" \"$got\"); fi; n=$((n + 1)); done; if [ \"$n\" = 0 ] || [ -z \"$acc\" ]; then echo \"[]\"; return; fi; open=$(api \"repos/UOR-Foundation/$1/pulls?state=open&base=$2&per_page=100\" --jq '.[] | select(.draft | not) | .head.sha') || { echo \"[]\"; return; }; for sha in $open; do acc=$(meet \"$acc\" \"$(reported \"$1\" \"$sha\")\"); done; [ -n \"$acc\" ] || { echo \"[]\"; return; }; printf \"%s\\n\" \"$acc\" | jq -R . | jq -sc 'map({context: ., integration_id: 15368})'; }".split('\n'),
   '# A ruleset with the same name is updated in place, so running the script again changes nothing.',
   ...String.raw`ruleset() {
-  local body id
+  local body
   body=$(cat) || return 1
   if [ -e "$failed" ]; then
-    echo "BLOCKED_SETTINGS: an API read failed; refusing the ruleset update" >&2
+    echo "BLOCKED_SETTINGS: a live read failed; no plan granted" >&2
     return 1
   fi
-  if [ "$apply" = 1 ] || [ "$preflight" = 1 ]; then
+  if [ "$preflight" = 1 ]; then
     printf '%s\n' "$body" | node remediation/settings-safety.mjs \
       --repo "$1" --name "$2" \
       --expected-revision "$EXPECTED_RULESET_UPDATED_AT" >&2 || return 1
   fi
   if [ -n "$enforce" ]; then
-    [ "$apply" = 1 ] && { echo "BLOCKED_SETTINGS: enforcement changes need separate owner process" >&2; return 1; }
-    echo "UOR-Foundation/$1 $2: would set enforcement $enforce" >&2
-    return 0
-  fi
-  if [ "$apply" = 1 ]; then
-    id=$(gh api "repos/UOR-Foundation/$1/rulesets" --jq ".[] | select(.name == \"$2\") | .id") || return 1
-    [ -n "$id" ] || { echo "BLOCKED_SETTINGS: existing ruleset missing" >&2; return 1; }
-    printf '%s\n' "$body" | gh api -X PUT "repos/UOR-Foundation/$1/rulesets/$id" --input - >/dev/null || return 1
-    printf '%s\n' "$body" | node remediation/settings-safety.mjs --verify-post \
-      --repo "$1" --name "$2" --expected-revision "$EXPECTED_RULESET_UPDATED_AT" >&2 || return 1
-    : >"$work/ruleset-written"
+    echo "PROPOSAL ONLY: UOR-Foundation/$1 $2 enforcement would become $enforce" >&2
   else
-    printf 'gh api -X POST repos/UOR-Foundation/%s/rulesets --input %s\n' "$1" "$body"
+    printf 'PROPOSAL ONLY: gh api -X POST repos/UOR-Foundation/%s/rulesets --input %s\n' "$1" "$body"
   fi
 }`.split('\n'),
-  ...String.raw`# Safety check before ANY topics, rulesets, rename or archive mutations.
-# Only one explicitly selected repository is allowed in an owner-initiated apply.
-if [ "$apply" = 1 ]; then
-  if [ "$#" -ne 1 ] || [[ ! "$1" =~ ^([A-Za-z0-9][A-Za-z0-9._-]*|\.github)$ ]]; then
-    echo "BLOCKED_SETTINGS: --apply requires exactly one repository" >&2
-    exit 64
-  fi
-  if [ -n "$enforce" ] || [ -z "$GH_TOKEN" ] || [ -z "$EXPECTED_RULESET_UPDATED_AT" ]; then
-    echo "BLOCKED_SETTINGS: owner token, reviewed ruleset revision and normal apply required" >&2
-    exit 64
-  fi
-  CHECKS_TOKEN="$GH_TOKEN" bash "$0" --preflight "$1" >"$work/preflight.txt" ||
-    { echo "BLOCKED_SETTINGS: preflight failed before any writes" >&2; cat "$work/preflight.txt" >&2; exit 1; }
-fi
+  ...String.raw`# Explicit read-only preflight: verify a single reviewed existing ruleset revision.
 if [ "$preflight" = 1 ]; then
-  if [ "$#" -ne 1 ] || [ -z "$EXPECTED_RULESET_UPDATED_AT" ]; then
-    echo "BLOCKED_SETTINGS: preflight requires a repository and reviewed revision" >&2
+  if [ "$#" -ne 1 ] || [ -z "$EXPECTED_RULESET_UPDATED_AT" ] ||
+      [[ ! "$1" =~ ^([A-Za-z0-9][A-Za-z0-9._-]*|\.github)$ ]]; then
+    echo "BLOCKED_SETTINGS: preflight requires one repo and a reviewed revision" >&2
     exit 64
   fi
 fi`.split('\n'),
@@ -594,26 +566,6 @@ fi`.split('\n'),
     lines.push('fi');
     return lines;
   }),
-  "# Deferred metadata changes execute only after the required-CI ruleset succeeds.",
-  "if [ \"$apply\" = 1 ]; then",
-  "  [ -e \"$work/ruleset-written\" ] || { echo \"BLOCKED_SETTINGS: no qualified ruleset write\" >&2; exit 1; }",
-  "  if [ -f \"$work/deferred\" ]; then",
-  "    args=()",
-  "    pending=0",
-  "    while IFS= read -r -d '' arg; do",
-  "      if [ -z \"$arg\" ]; then",
-  "        [ \"$pending\" = 1 ] || { echo \"BLOCKED_SETTINGS: corrupt queued metadata call\" >&2; exit 1; }",
-  "        gh api \"${args[@]}\" >/dev/null || exit 1",
-  "        args=()",
-  "        pending=0",
-  "      else",
-  "        args+=(\"$arg\")",
-  "        pending=1",
-  "      fi",
-  "    done <\"$work/deferred\"",
-  "    [ \"$pending\" = 0 ] || { echo \"BLOCKED_SETTINGS: truncated metadata call\" >&2; exit 1; }",
-  "  fi",
-  "fi",
   '[ ! -e "$failed" ] || { echo "a read failed; the settings above are incomplete" >&2; exit 1; }',
   '',
 ].join('\n');
