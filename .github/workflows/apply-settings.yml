@@ -104,7 +104,9 @@ jobs:
           node --test remediation/settings-safety.test.mjs
       - name: Dry run
         env:
-          REPOS: ${{ inputs.repositories }}
+          # PR checks evaluate one representative repository, not 42 live histories.
+          # Manual dry runs with no repository still support a full org audit.
+          REPOS: ${{ inputs.repositories || (github.event_name == 'pull_request' && '.github') || '' }}
           # Public reads: the dry run shows the exact required checks each ruleset would get.
           CHECKS_TOKEN: ${{ github.token }}
         run: |
