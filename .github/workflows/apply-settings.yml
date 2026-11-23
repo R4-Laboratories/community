@@ -8,16 +8,12 @@
 #
 # A dry run prints every call in the job summary and needs no token. It runs on
 # each pull request that changes remediation/ and on a manual run.
-# Applying needs the ORG_ADMIN_TOKEN secret, an organization-owner token
-# restricted to the intended repository with Administration: write. Never
-# grant Contents/Issues/PR write to this workflow for a settings-only action.
+# No organization-owner token is ever available to this read-only workflow.
 # The dry run reads the public check runs that become required status checks
-# with this workflow's own token (CHECKS_TOKEN). Applying reads them with the
-# owner's token in a single-repository preflight. An unavailable or empty
-# required-check read blocks BEFORE the first repository settings write.
-# Settings can be applied only by an admin-authenticated workflow_dispatch on
-# refs/heads/main, with one explicit repository. Pull requests always dry-run.
-# Never execute a pull-request checkout with ORG_ADMIN_TOKEN.
+# with this workflow's own token (CHECKS_TOKEN). Unavailable or empty
+# required-check evidence blocks qualification; no settings write is attempted.
+# Settings writes are disabled. Manual workflow_dispatch uses trusted main for
+# read-only inspection; pull requests dry-run. No owner token is supplied.
 # Project content, not universal policy.
 name: apply-settings
 
@@ -30,7 +26,7 @@ on:
   workflow_dispatch:
     inputs:
       apply:
-        description: Apply the settings (unticked, it only prints them)
+        description: Unsupported: writes are blocked pending atomic revision safety
         type: boolean
         default: false
       repositories:
@@ -46,10 +42,9 @@ permissions:
   contents: read
   checks: read
 
-# Only runs that apply share a group, so they run one at a time; each dry run
-# has its own group and never holds up a run that applies.
+# Independent read-only runs have independent concurrency groups.
 concurrency:
-  group: ${{ (github.event_name == 'workflow_dispatch' && inputs.apply) && 'apply-settings' || format('apply-settings-dry-{0}', github.run_id) }}
+  group: ${{ format('apply-settings-dry-{0}', github.run_id) }}
   cancel-in-progress: false
 
 jobs:
@@ -58,44 +53,14 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
-          ref: ${{ github.event_name == 'workflow_dispatch' && inputs.apply && 'main' || github.sha }}
+          ref: ${{ github.event_name == 'workflow_dispatch' && 'main' || github.sha }}
           fetch-depth: 0
           persist-credentials: false
-      - name: Decide whether to apply
-        id: mode
-        env:
-          GH_TOKEN: ${{ github.token }}
-          EVENT: ${{ github.event_name }}
-          REF: ${{ github.ref }}
-          REPO: ${{ github.repository }}
-          REPOS: ${{ inputs.repositories }}
-          INPUT_APPLY: ${{ inputs.apply }}
-          EXPECTED_REVISION: ${{ inputs.expected_revision }}
-          SENDER: ${{ github.event.sender.login }}
-          HAS_TOKEN: ${{ secrets.ORG_ADMIN_TOKEN != '' }}
+      - name: Refuse unsupported automated settings writes
+        if: github.event_name == 'workflow_dispatch' && inputs.apply
         run: |
-          apply=false
-          if [ "$EVENT" = workflow_dispatch ] && [ "$INPUT_APPLY" = true ]; then
-            apply=true
-          fi
-          if [ "$apply" = true ]; then
-            if [ "$EVENT" != workflow_dispatch ] || [ "$REF" != refs/heads/main ] || [ "$REPO" != UOR-Foundation/community ]; then
-              echo "::error::Admin application is only allowed from a manual dispatch of trusted main"
-              exit 1
-            fi
-            if ! [[ "$REPOS" =~ ^([a-zA-Z0-9][a-zA-Z0-9._-]*|\.github)$ ]]; then
-              echo "::error::Supply exactly one explicit repository name when applying"
-              exit 1
-            fi
-            if [ -z "$EXPECTED_REVISION" ]; then
-              echo "::error::Supply the exact owner-reviewed ruleset revision before applying"
-              exit 1
-            fi
-            role=$(gh api "repos/$GITHUB_REPOSITORY/collaborators/$SENDER/permission" --jq .permission)
-            if [ "$role" != admin ]; then echo "::error::$SENDER is not an admin of $GITHUB_REPOSITORY, so the settings are not applied"; exit 1; fi
-            if [ "$HAS_TOKEN" != true ]; then echo "::error::Add the ORG_ADMIN_TOKEN secret (see the header of this workflow), then run it again"; exit 1; fi
-          fi
-          echo "apply=$apply" >> "$GITHUB_OUTPUT"
+          echo "::error::BLOCKED_SETTINGS: no verified atomic ruleset update; this workflow is read-only"
+          exit 1
       - name: Test settings guard without performing any API writes
         run: |
           node --check remediation/project.mjs
@@ -117,12 +82,3 @@ jobs:
           cat dry-run.txt
           [ "$status" = 0 ] || { tail -40 dry-run.trace; exit "$status"; }
           { echo '## Repository settings (dry run)'; echo '```'; cat dry-run.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
-      - name: Apply
-        if: steps.mode.outputs.apply == 'true' && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
-        env:
-          GH_TOKEN: ${{ secrets.ORG_ADMIN_TOKEN }}
-          REPOS: ${{ inputs.repositories }}
-          EXPECTED_RULESET_UPDATED_AT: ${{ inputs.expected_revision }}
-        run: |
-          bash remediation/apply-settings.sh --apply "$REPOS"
-          echo 'Settings applied.' >> "$GITHUB_STEP_SUMMARY"
