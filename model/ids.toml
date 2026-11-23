@@ -211,7 +211,7 @@ statement = "A change only a maintainer or owner can decide, and a norm no chang
 id = "RM-04"
 level = "build"
 suite = "remediation"
-statement = "An owner-triggered organization settings change qualifies one repository, the real GitHub Actions check identities and the active ruleset before mutation, refuses missing or weaker controls without writes, and verifies the applied ruleset before metadata changes; pull requests cannot run the privileged apply path"
+statement = "An owner-only settings plan qualifies one repository, real GitHub Actions checks and the existing ruleset; missing or weaker evidence refuses, automated replacement blocks until a proven atomic revision precondition exists, skipped safety tests cannot pass, and no metadata or privileged PR-triggered writes occur"
 
 [[id]]
 id = "HL-01"
