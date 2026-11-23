@@ -79,7 +79,7 @@ ruleset() {
 # Safety check before ANY topics, rulesets, rename or archive mutations.
 # Only one explicitly selected repository is allowed in an owner-initiated apply.
 if [ "$apply" = 1 ]; then
-  if [ "$#" -ne 1 ] || [[ ! "$1" =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ ]]; then
+  if [ "$#" -ne 1 ] || [[ ! "$1" =~ ^([A-Za-z0-9][A-Za-z0-9._-]*|\.github)$ ]]; then
     echo "BLOCKED_SETTINGS: --apply requires exactly one repository" >&2
     exit 64
   fi
