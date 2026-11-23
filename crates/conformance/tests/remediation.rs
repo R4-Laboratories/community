@@ -171,7 +171,7 @@ fn remediation_rm_04() {
     assert!(!workflow.contains("types: [opened, synchronize, reopened, labeled]"));
 
     let output = std::process::Command::new("node")
-        .args(["--test", "remediation/settings-safety.test.mjs"])
+        .args(["--test", "--test-reporter=tap", "remediation/settings-safety.test.mjs"])
         .current_dir(root())
         .output()
         .expect("Node.js must run the governed settings acceptance tests");
@@ -179,8 +179,8 @@ fn remediation_rm_04() {
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert!(output.status.success(), "RM-04 failed:\n{stdout}\n{stderr}");
     for evidence in [
-        "# tests 9",
-        "# pass 9",
+        "# tests 10",
+        "# pass 10",
         "# fail 0",
         "# skipped 0",
         "# cancelled 0",
