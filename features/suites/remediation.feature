@@ -24,3 +24,9 @@ Feature: remediation
     Given the repositories and refusals in remediation/register.json
     When the catalog is read
     Then every decision and finding of every repository is one OpenClaim and the release counts it
+
+  @RM-04 @build
+  Scenario: An owner-triggered organization settings change qualifies one repository, the real GitHub Actions check identities and the active ruleset before mutation, refuses missing or weaker controls without writes, and verifies the applied ruleset before metadata changes; pull requests cannot run the privileged apply path
+    Given the generated organization settings script and accepted Foundation governance policy
+    When the guarded settings-plan tests exercise trusted manual admission, missing checks, changed rulesets and readback
+    Then unsafe plans make no settings writes and accepted plans retain existing branch and owner safeguards
