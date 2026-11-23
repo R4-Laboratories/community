@@ -160,7 +160,9 @@ fn remediation_rm_04() {
     assert!(!script.contains("gh api -X PUT \"repos/UOR-Foundation/$1/rulesets/$id\""));
     assert!(script.contains("integration_id: 15368"));
     assert!(workflow.contains("github.event_name == 'workflow_dispatch'"));
-    assert!(workflow.contains("github.ref == 'refs/heads/main'"));
+    assert!(workflow.contains("Refuse unsupported automated settings writes"));
+    assert!(!workflow.contains("secrets.ORG_ADMIN_TOKEN"));
+    assert!(!workflow.contains("      - name: Apply"));
     assert!(
         !workflow.contains("types: [opened, synchronize, reopened, labeled]"),
         "privileged settings must never be triggered by a pull request label"
