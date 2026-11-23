@@ -16,7 +16,16 @@ apply=0; [ "${1:-}" = --apply ] && { apply=1; shift; }
 preflight=0; [ "${1:-}" = --preflight ] && { preflight=1; shift; }
 enforce=""; [ "${1:-}" = --enforcement ] && { enforce=$2; shift 2; }
 only=" $* "
-call() { [ -z "$enforce" ] || return 0; if [ "$apply" = 1 ]; then gh api "$@" >/dev/null; else printf "gh api %s\n" "$*"; fi; }
+call() {
+  [ -z "$enforce" ] || return 0
+  if [ "$apply" = 1 ]; then
+    # Keep metadata calls until the single repository ruleset was validated and written.
+    printf '%s\0' "$@" >>"$work/deferred"
+    printf '\0' >>"$work/deferred"
+  else
+    printf 'gh api %s\n' "$*"
+  fi
+}
 want() { [ "$only" = "  " ] || [[ "$only" == *" $1 "* ]]; }
 # Required status checks are only jobs that normal pull requests are shown to report and pass (GitHub Docs, "About
 # protected branches: Require status checks before merging": a required check must run on every pull request, or the
@@ -61,7 +70,8 @@ ruleset() {
   if [ "$apply" = 1 ]; then
     id=$(gh api "repos/UOR-Foundation/$1/rulesets" --jq ".[] | select(.name == \"$2\") | .id") || return 1
     [ -n "$id" ] || { echo "BLOCKED_SETTINGS: existing ruleset missing" >&2; return 1; }
-    printf '%s\n' "$body" | gh api -X PUT "repos/UOR-Foundation/$1/rulesets/$id" --input - >/dev/null
+    printf '%s\n' "$body" | gh api -X PUT "repos/UOR-Foundation/$1/rulesets/$id" --input - >/dev/null || return 1
+    : >"$work/ruleset-written"
   else
     printf 'gh api -X POST repos/UOR-Foundation/%s/rulesets --input %s\n' "$1" "$body"
   fi
@@ -366,5 +376,25 @@ if want 'website'; then
   else rules=$(jq -c --argjson c "$contexts" '. + [{type: "required_status_checks", parameters: {strict_required_status_checks_policy: false, required_status_checks: $c}}]' <<<'[{"type":"pull_request","parameters":{"required_approving_review_count":0,"dismiss_stale_reviews_on_push":false,"require_code_owner_review":false,"require_last_push_approval":false,"required_review_thread_resolution":false}},{"type":"non_fast_forward"}]'); fi
   bot=$(pushes 'website' 'main'); [ "$bot" = true ] || bot=false; [ "$bot" = false ] || echo "UOR-Foundation/website: GitHub Actions pushes to the default branch, so it may bypass" >&2
   jq -c --argjson r "$rules" --argjson bot "$bot" '.rules = $r | if $bot then .bypass_actors += [{actor_id: 15368, actor_type: "Integration", bypass_mode: "always"}] else . end' <<<'{"name":"governance-6.2-t3","target":"branch","enforcement":"active","conditions":{"ref_name":{"include":["~DEFAULT_BRANCH"],"exclude":[]}},"rules":[{"type":"pull_request","parameters":{"required_approving_review_count":0,"dismiss_stale_reviews_on_push":false,"require_code_owner_review":false,"require_last_push_approval":false,"required_review_thread_resolution":false}},{"type":"non_fast_forward"}],"bypass_actors":[{"actor_id":1,"actor_type":"OrganizationAdmin","bypass_mode":"always"}]}' | ruleset 'website' 'governance-6.2-t3'
+fi
+# Deferred metadata changes execute only after the required-CI ruleset succeeds.
+if [ "$apply" = 1 ]; then
+  [ -e "$work/ruleset-written" ] || { echo "BLOCKED_SETTINGS: no qualified ruleset write" >&2; exit 1; }
+  if [ -f "$work/deferred" ]; then
+    args=()
+    pending=0
+    while IFS= read -r -d '' arg; do
+      if [ -z "$arg" ]; then
+        [ "$pending" = 1 ] || { echo "BLOCKED_SETTINGS: corrupt queued metadata call" >&2; exit 1; }
+        gh api "${args[@]}" >/dev/null || exit 1
+        args=()
+        pending=0
+      else
+        args+=("$arg")
+        pending=1
+      fi
+    done <"$work/deferred"
+    [ "$pending" = 0 ] || { echo "BLOCKED_SETTINGS: truncated metadata call" >&2; exit 1; }
+  fi
 fi
 [ ! -e "$failed" ] || { echo "a read failed; the settings above are incomplete" >&2; exit 1; }
