@@ -527,6 +527,7 @@ const settings = [
     printf '%s\n' "$body" | node remediation/settings-safety.mjs \
       --repo "$1" --name "$2" \
       --expected-revision "$EXPECTED_RULESET_UPDATED_AT" >&2 || return 1
+    : >"$work/qualified-preflight"
   fi
   if [ -n "$enforce" ]; then
     echo "PROPOSAL ONLY: UOR-Foundation/$1 $2 enforcement would become $enforce" >&2
@@ -568,6 +569,10 @@ fi`.split('\n'),
     lines.push('fi');
     return lines;
   }),
+  ...String.raw`if [ "$preflight" = 1 ] && [ ! -e "$work/qualified-preflight" ]; then
+  echo "BLOCKED_SETTINGS: no generated target with successfully qualified ruleset" >&2
+  exit 1
+fi`.split('\n'),
   '[ ! -e "$failed" ] || { echo "a read failed; the settings above are incomplete" >&2; exit 1; }',
   '',
 ].join('\n');
