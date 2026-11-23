@@ -157,7 +157,7 @@ fn remediation_rm_04() {
     assert!(generator.contains("BLOCKED_SETTINGS"));
     assert!(script.contains("--preflight"));
     assert!(script.contains("BLOCKED_SETTINGS: no verified atomic ruleset update"));
-    assert!(!script.contains("gh api -X PUT \\"repos/UOR-Foundation/$1/rulesets/$id\\""));
+    assert!(!script.contains("gh api -X PUT \"repos/UOR-Foundation/$1/rulesets/$id\""));
     assert!(script.contains("integration_id: 15368"));
     assert!(workflow.contains("github.event_name == 'workflow_dispatch'"));
     assert!(workflow.contains("github.ref == 'refs/heads/main'"));
