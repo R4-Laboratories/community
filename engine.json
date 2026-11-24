@@ -33,11 +33,6 @@
   {
    "divergences": 0,
    "probes": 12,
-   "tick": 30
-  },
-  {
-   "divergences": 0,
-   "probes": 12,
    "tick": 31
   },
   {
@@ -89,10 +84,15 @@
    "divergences": 0,
    "probes": 12,
    "tick": 41
+  },
+  {
+   "divergences": 0,
+   "probes": 12,
+   "tick": 42
   }
  ],
  "schema": "uor-community/discord-live-engine/1",
- "tick": 42,
+ "tick": 43,
  "weights": {
   "announcement": {
    "floor": 1,
