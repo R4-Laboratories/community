@@ -54,6 +54,7 @@
     "automation/merge-admission.prompt.json",
     "automation/intervention-admission.prompt.json",
     "automation/intervention-approvals.json",
+    "automation/chaos-approvals.json",
     "automation/controller.mjs",
     "automation/interventions.mjs",
     "automation/builder.mjs",

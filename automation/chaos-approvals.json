@@ -1,0 +1,48 @@
+{
+  "spec": "uor-community/chaos-approvals/1",
+  "about": "Approvals of exact chaos experiments for Q (UOR-Foundation/q, docs/chaos.md), each by the BLAKE3 kappa label of its uor-q/experiment/1 record. Q reads this file at the community commit it pins and runs an experiment only when its label is here (Q decision 19, proved by Policy.runOnlyApproved). Q runs it only in a shadow pipeline on its production host, never on live traffic, and stops it when a real question waits. One changed byte of an experiment is a new label that this file does not approve. A gate (automation/repos.json gates, AUTOMATION.md H3): it changes only in a pull request a human approved, and that approval is what approves the experiments it lists. To withdraw one, remove its entry.",
+  "approvals": [
+    {
+      "experiment": "blake3:213411e61fa9bf895daf361f695589e986d0903f6ca8cd0aab38a7b859f18d29",
+      "name": "burst",
+      "fault": "burst",
+      "source": "https://github.com/UOR-Foundation/q/blob/001864b9cd376eef816ba67ecce2538f1645120e/experiments/burst.json",
+      "why": "Many members ask at once, as after an announcement: three copies of every question at the same moment. Q should answer every one, in order, within its latency bound."
+    },
+    {
+      "experiment": "blake3:43450adec54e832b1133a92afdbebd65a95926105790f97d4b731b70f6994c55",
+      "name": "embedder-down",
+      "fault": "embedder-down",
+      "source": "https://github.com/UOR-Foundation/q/blob/001864b9cd376eef816ba67ecce2538f1645120e/experiments/embedder-down.json",
+      "why": "The embeddings server answers 503 to a share of calls: llama.cpp restarting or out of memory. Q should still answer what it can, without its vector search."
+    },
+    {
+      "experiment": "blake3:afff3233970bc4d0627f7338d818e598eb95e886edf8f9088e2ae93439a95774",
+      "name": "model-busy",
+      "fault": "llm-busy",
+      "source": "https://github.com/UOR-Foundation/q/blob/001864b9cd376eef816ba67ecce2538f1645120e/experiments/model-busy.json",
+      "why": "The model provider is at its concurrency cap and answers 429 to a share of calls, as Featherless does under load. Q should wait and retry, and every answer should still come, grounded and cited."
+    },
+    {
+      "experiment": "blake3:97b74cfb92d476a8e43dc28b968f56d294e4cd8ad4bd72230922c3ec1e45b4ba",
+      "name": "model-down",
+      "fault": "llm-down",
+      "source": "https://github.com/UOR-Foundation/q/blob/001864b9cd376eef816ba67ecce2538f1645120e/experiments/model-down.json",
+      "why": "The connection to the model provider drops on a share of calls: a reset, a DNS failure, a provider outage. Q should recover from a dropped call, or say plainly that it could not answer."
+    },
+    {
+      "experiment": "blake3:e104ea3efe45fad631aa3bf9c715b86eaf3706dd431af85649fe9a3427e0b512",
+      "name": "model-malformed",
+      "fault": "llm-malformed",
+      "source": "https://github.com/UOR-Foundation/q/blob/001864b9cd376eef816ba67ecce2538f1645120e/experiments/model-malformed.json",
+      "why": "The model provider answers a share of calls with a truncated body, as a proxy that cuts a stream does. Q should never send a broken answer, and should recover."
+    },
+    {
+      "experiment": "blake3:378a416a5f439572253fe67dae692e5317ac39e5e74c618ae11ea1637fb4a56e",
+      "name": "model-slow",
+      "fault": "llm-slow",
+      "source": "https://github.com/UOR-Foundation/q/blob/001864b9cd376eef816ba67ecce2538f1645120e/experiments/model-slow.json",
+      "why": "The model provider answers a share of calls twenty seconds late, as a congested provider does. Q should still answer within its latency bound."
+    }
+  ]
+}
