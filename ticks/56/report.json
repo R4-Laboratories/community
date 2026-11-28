@@ -1,0 +1,160 @@
+{
+ "tick": 56,
+ "families": {
+  "announcement": 2,
+  "text": 11,
+  "thread": 26,
+  "voice": 2
+ },
+ "probes": [
+  {
+   "strategy": "full",
+   "family": "announcement",
+   "outcome": "done",
+   "rules": [
+    "REQ-008",
+    "otherwise"
+   ]
+  },
+  {
+   "strategy": "recent",
+   "family": "announcement",
+   "outcome": "done",
+   "rules": [
+    "REQ-008",
+    "otherwise"
+   ]
+  },
+  {
+   "strategy": "small",
+   "family": "announcement",
+   "outcome": "done",
+   "rules": [
+    "REQ-008",
+    "otherwise"
+   ]
+  },
+  {
+   "strategy": "full",
+   "family": "text",
+   "outcome": "truncated",
+   "rules": [
+    "otherwise"
+   ]
+  },
+  {
+   "strategy": "recent",
+   "family": "text",
+   "outcome": "done",
+   "rules": [
+    "REQ-008",
+    "otherwise"
+   ]
+  },
+  {
+   "strategy": "small",
+   "family": "text",
+   "outcome": "truncated",
+   "rules": [
+    "otherwise"
+   ]
+  },
+  {
+   "strategy": "full",
+   "family": "thread",
+   "outcome": "done",
+   "rules": [
+    "REQ-008",
+    "otherwise"
+   ]
+  },
+  {
+   "strategy": "recent",
+   "family": "thread",
+   "outcome": "done",
+   "rules": [
+    "REQ-008",
+    "otherwise"
+   ]
+  },
+  {
+   "strategy": "small",
+   "family": "thread",
+   "outcome": "done",
+   "rules": [
+    "REQ-008",
+    "otherwise"
+   ]
+  },
+  {
+   "strategy": "full",
+   "family": "voice",
+   "outcome": "done",
+   "rules": [
+    "REQ-008",
+    "otherwise"
+   ]
+  },
+  {
+   "strategy": "recent",
+   "family": "voice",
+   "outcome": "done",
+   "rules": [
+    "REQ-008",
+    "otherwise"
+   ]
+  },
+  {
+   "strategy": "small",
+   "family": "voice",
+   "outcome": "done",
+   "rules": [
+    "REQ-008",
+    "otherwise"
+   ]
+  }
+ ],
+ "divergences": [],
+ "uncovered": [
+  "REQ-005",
+  "REQ-007"
+ ],
+ "weights": {
+  "announcement": {
+   "floor": 1,
+   "foreign": 1,
+   "full": 1,
+   "missing": 1,
+   "recent": 1,
+   "replay": 1,
+   "small": 1
+  },
+  "text": {
+   "floor": 1,
+   "foreign": 1,
+   "full": 1,
+   "missing": 1,
+   "recent": 1,
+   "replay": 1,
+   "small": 1
+  },
+  "thread": {
+   "floor": 1,
+   "foreign": 1,
+   "full": 1,
+   "missing": 1,
+   "recent": 1,
+   "replay": 1,
+   "small": 1
+  },
+  "voice": {
+   "floor": 1,
+   "foreign": 1,
+   "full": 1,
+   "missing": 1,
+   "recent": 1,
+   "replay": 1,
+   "small": 1
+  }
+ }
+}
